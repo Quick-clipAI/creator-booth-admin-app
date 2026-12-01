@@ -21,8 +21,26 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      # Alerts (push notifications). Only when the GitHub secret GOOGLE_SERVICES_JSON is set (the Firebase file that lists this app, package
+      # com.creatorbooth.admin). Without it the app is built exactly as before, just without alerts, so a missing file never breaks the build.
+      - name: Alerts - add the Firebase push plugin (when the secret is set)
+        env:
+          GSJ: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GSJ" ]; then
+            echo "::warning::GOOGLE_SERVICES_JSON is not set: this app file is built WITHOUT admin alerts."; exit 0
+          fi
+          printf '%s' "$GSJ" > google-services.json
+          node -e "const j=JSON.parse(require('fs').readFileSync('google-services.json','utf8')); const ok=(j.client||[]).some(c=>c.client_info&&c.client_info.android_client_info&&c.client_info.android_client_info.package_name==='com.creatorbooth.admin'); if(!ok){console.error('::error::google-services.json has no Android app com.creatorbooth.admin. In Firebase, add that Android app to the project and download the file again.'); process.exit(1)}"
+          npm install @capacitor/push-notifications@^7.0.0
+          echo "ALERTS=1" >> "$GITHUB_ENV"
+
       - name: Create native Android project
         run: npx cap add android
+
+      - name: Alerts - put the Firebase file into the Android project
+        if: env.ALERTS == '1'
+        run: cp google-services.json android/app/google-services.json
 
       # Fingerprint support: our own small plugin (native/CbBiometricPlugin.java) + the AndroidX biometric library.
       - name: Add the fingerprint plugin
